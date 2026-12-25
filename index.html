@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Per Bubu</title>
+  <title>For you Bubu</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body {
@@ -22,7 +22,7 @@
       height: 100%;
       max-width: 540px;
       max-height: 960px;
-      background: #000;
+      background: #000000;
     }
   </style>
 </head>
@@ -37,52 +37,55 @@
     canvas.width = W;
     canvas.height = H;
 
-    const THEME = {
-      shadow:   [130, 8, 56],
-      core:     [180, 18, 90],
-      mid:      [255, 86, 174],
-      outer:    [255, 198, 226],
-      rim:      [255, 232, 244],
-      petal_hi: [255, 160, 210],
-      wrap_hi:  [235, 235, 235],
-      wrap_lo:  [145, 145, 145],
-      ribbon_c: [255, 250, 244],
-      ribbon_s: [162, 160, 164],
-      leaf_d:   [16, 56, 36],
-      leaf_l:   [52, 118, 78],
+    const PALETTE = {
+      shadow:   [120, 6, 52],
+      core:     [182, 16, 88],
+      mid:      [245, 76, 164],
+      outer:    [255, 185, 220],
+      rim:      [255, 232, 245],
+      petalBg:  [235, 110, 175],
+      wrapHi:   [238, 238, 240],
+      wrapLo:   [128, 130, 136],
+      ribbonHi: [255, 250, 246],
+      ribbonLo: [150, 148, 154],
+      leafDark: [14, 52, 34],
+      leafLit:  [48, 118, 76],
+      stemDark: [18, 62, 40],
+      stemLit:  [58, 130, 84],
       text:     [252, 224, 232]
     };
 
-    const SURFACE_CHARS = "abcdefghijklnpqrstuvwxyz";
-    const MATRIX_TOKENS = ['.', ':', '+', '*', '=', '#'];
-    const ALL_CHARS = SURFACE_CHARS + MATRIX_TOKENS.join('');
+    const CHARS = "abcdefghijklnpqrstuvwxyz.:+*=#";
 
-    function rgb(c, a = 1) {
-      return `rgba(${c[0]|0},${c[1]|0},${c[2]|0},${a.toFixed(3)})`;
+    function rgba(c, a = 1) {
+      return `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${Math.max(0, Math.min(1, a)).toFixed(3)})`;
     }
 
-    function lerpColor(c1, c2, t) {
+    function mix(a, b, t) {
       t = Math.max(0, Math.min(1, t));
       return [
-        c1[0] + (c2[0] - c1[0]) * t,
-        c1[1] + (c2[1] - c1[1]) * t,
-        c1[2] + (c2[2] - c1[2]) * t
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t
       ];
     }
 
-    const CAM_Z = 980;
-    const FOCAL = 1040;
     const CX = W * 0.5;
-    const CY = H * 0.46;
+    const CY = H * 0.45;
+    const FOCAL = 920;
+    const CAM_Z = 920;
 
-    function project(x, y, z, scale = 1, rotX = 0.36, rotY = 0) {
-      let x1 = x * Math.cos(rotY) - z * Math.sin(rotY);
-      let z1 = x * Math.sin(rotY) + z * Math.cos(rotY);
-      let y2 = y * Math.cos(rotX) - z1 * Math.sin(rotX);
-      let z2 = y * Math.sin(rotX) + z1 * Math.cos(rotX);
+    function project(x, y, z, scale = 1, tiltX = 0.62, yawY = 0) {
+      const cosY = Math.cos(yawY), sinY = Math.sin(yawY);
+      const cosX = Math.cos(tiltX), sinX = Math.sin(tiltX);
 
-      const d = CAM_Z + z2;
-      const p = (FOCAL / Math.max(200, d)) * scale;
+      const x1 = x * cosY - z * sinY;
+      const z1 = x * sinY + z * cosY;
+
+      const y2 = y * cosX - z1 * sinX;
+      const z2 = y * sinX + z1 * cosX;
+
+      const p = (FOCAL / Math.max(250, CAM_Z + z2)) * scale;
       return {
         sx: CX + x1 * p,
         sy: CY + y2 * p,
@@ -91,171 +94,209 @@
       };
     }
 
-    // Rosa 3D a coppa piena con petali sovrapposti e curvatura verticale
-    function buildRose(offsetX, offsetY, offsetZ, radiusScale, delay, isCenter = false) {
+    // Costruisce una rosa 3D a strati concentrici con petali a spirale e bordi chiari
+    function makeRose(ox, oy, oz, rScale, delay, isHero = false) {
       const pts = [];
-      const layers = isCenter ? 14 : 11;
+      const rings = isHero ? 11 : 9;
 
-      for (let l = 1; l <= layers; l++) {
-        const lt = l / layers;
-        const petals = Math.floor(5 + l * 1.1);
-        const count = Math.floor((isCenter ? 65 : 45) + l * (isCenter ? 22 : 16));
-        const maxR = (10 + lt * 76) * radiusScale;
+      for (let rIdx = 0; rIdx < rings; rIdx++) {
+        const rt = rIdx / (rings - 1); // 0 = centro, 1 = bordo esterno
+        const ringRadius = (7 + rt * 72) * rScale;
+        const petals = Math.max(5, Math.round(5 + rt * 7));
+        const count = Math.round((isHero ? 36 : 26) + rt * (isHero ? 56 : 38));
 
         for (let i = 0; i < count; i++) {
-          // Distribuzione radiale + angolare per evitare "fasce" orizzontali
-          const radialFrac = Math.pow(Math.random(), 0.55);
-          const rCur = maxR * (0.25 + 0.75 * radialFrac);
-          const theta = (i / count) * Math.PI * 2 + l * 0.65 + (Math.random() - 0.5) * 0.14;
+          const u = i / count;
+          const theta = u * Math.PI * 2 + rIdx * 0.68;
 
-          const lobe = Math.sin(theta * petals + l * 0.9);
-          const rimFold = Math.cos(theta * petals * 0.5 - l * 0.4);
+          // Forma lobata del petalo
+          const lobe = Math.cos(theta * petals + rIdx * 0.85);
+          const crease = Math.abs(Math.sin(theta * petals * 0.5 + rIdx * 0.4));
 
-          const r = rCur * (0.88 + 0.15 * lobe);
-          // Profilo a coppa profonda: alto sui bordi esterni, incavato e profondo al centro
-          const bowlHeight = -Math.pow(r / (86 * radiusScale), 1.45) * (isCenter ? 46 : 34) * radiusScale;
-          const petalRipple = lobe * (5 + 6 * lt) * radiusScale + rimFold * 3.5 * radiusScale;
+          // Raggio con ondulazione dei petali
+          const rad = ringRadius * (0.84 + 0.20 * lobe);
+          // Nel sistema locale: Y è l'altezza della coppa (negativo = verso l'alto), Z è profondità
+          const localZ = Math.sin(theta) * rad;
+          const localX = Math.cos(theta) * rad;
 
-          const x = Math.cos(theta) * r;
-          const z = Math.sin(theta) * r;
-          const y = bowlHeight + petalRipple + (1 - lt) * 10 * radiusScale;
+          // Coppa profonda al centro, petali esterni che si aprono e si arricciano sul bordo
+          const cup = -Math.pow(rt, 1.25) * (isHero ? 26 : 19) * rScale;
+          const ruffle = lobe * (4.5 + rt * 7.5) * rScale - crease * 2.5 * rScale;
+          const centerDepth = (1 - rt) * 10 * rScale;
+          const localY = cup + ruffle + centerDepth;
 
-          const depthFactor = Math.min(1, r / (80 * radiusScale));
+          // Colore: scuro al centro, magenta/rosa vivo nel mezzo, rosa chiaro/crema sui bordi
           let col;
-          if (depthFactor < 0.35) {
-            col = lerpColor(THEME.shadow, THEME.core, depthFactor / 0.35);
-          } else if (depthFactor < 0.75) {
-            col = lerpColor(THEME.core, THEME.mid, (depthFactor - 0.35) / 0.4);
+          if (rt < 0.35) {
+            col = mix(PALETTE.shadow, PALETTE.core, rt / 0.35);
+          } else if (rt < 0.75) {
+            col = mix(PALETTE.core, PALETTE.mid, (rt - 0.35) / 0.40);
           } else {
-            col = lerpColor(THEME.mid, THEME.outer, (depthFactor - 0.75) / 0.25);
+            col = mix(PALETTE.mid, PALETTE.outer, (rt - 0.75) / 0.25);
           }
 
-          if (lobe > 0.62 && depthFactor > 0.55) {
-            col = lerpColor(col, THEME.rim, 0.65);
+          // Illuminazione sul bordo superiore dei petali
+          if (lobe > 0.45 && rt > 0.45) {
+            col = mix(col, PALETTE.rim, (lobe - 0.45) * 1.1);
           }
 
+          const ch = CHARS[(i * 7 + rIdx * 13) % CHARS.length];
           pts.push({
-            lx: x, ly: y, lz: z,
-            ox: offsetX, oy: offsetY, oz: offsetZ,
-            order: (l / layers) * 0.75 + radialFrac * 0.25,
-            char: ALL_CHARS[(i * 11 + l * 17 + Math.floor(radialFrac * 20)) % ALL_CHARS.length],
-            color: col,
-            size: (6.2 + depthFactor * 2.4) * radiusScale
+            ox, oy, oz,
+            lx: localX, ly: localY, lz: localZ,
+            rt,
+            ch,
+            col,
+            fontSize: (5.8 + rt * 2.2) * rScale
           });
         }
       }
-      return { pts, delay, ox: offsetX, oy: offsetY, oz: offsetZ, scale: radiusScale };
+
+      return { pts, delay, ox, oy, oz };
     }
 
+    // 7 rose del bouquet (1 centrale grande + 6 intorno)
     const roses = [
-      buildRose(0,    -105,  30, 1.15, 0.0, true),
-      buildRose(-95,  -150, -10, 0.82, 3.2),
-      buildRose( 95,  -146, -10, 0.80, 4.0),
-      buildRose(-138, -75,   15, 0.78, 4.8),
-      buildRose( 138, -72,   15, 0.78, 5.6),
-      buildRose(-58,  -198, -35, 0.76, 6.4),
-      buildRose( 58,  -194, -35, 0.76, 7.2)
+      makeRose(0,    -85,   35, 1.16, 0.0, true),
+      makeRose(-92,  -125, -10, 0.84, 3.0),
+      makeRose( 92,  -122, -10, 0.82, 3.8),
+      makeRose(-132, -62,   15, 0.78, 4.6),
+      makeRose( 132, -58,   15, 0.78, 5.4),
+      makeRose(-54,  -165, -35, 0.76, 6.2),
+      makeRose( 54,  -162, -35, 0.76, 7.0)
     ];
 
+    // Gambi che scendono dalle rose verso la base del cono (prima del fiocco)
+    const stems = [];
+    roses.forEach((r, idx) => {
+      const steps = 26;
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const startX = r.ox * 0.85;
+        const startY = r.oy + 12;
+        const startZ = r.oz * 0.6;
+
+        const endX = (idx - 3) * 4;
+        const endY = 175;
+        const endZ = 15;
+
+        const curveX = Math.sin(t * Math.PI) * ((idx % 2 === 0 ? 1 : -1) * 14);
+        const x = startX + (endX - startX) * t + curveX;
+        const y = startY + (endY - startY) * t;
+        const z = startZ + (endZ - startZ) * t;
+
+        stems.push({
+          x, y, z,
+          ch: s % 3 === 0 ? '|' : (s % 2 === 0 ? '+' : ':'),
+          col: mix(PALETTE.stemDark, PALETTE.stemLit, 0.3 + 0.7 * (1 - t)),
+          a: 0.75
+        });
+      }
+    });
+
+    // Foglie verdi intorno ai fiori e lungo i gambi
     const leaves = [];
-    for (let i = 0; i < 820; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const r = 95 + Math.random() * 105;
-      const y = -165 + (Math.random() - 0.35) * 160;
-      const x = Math.cos(a) * r;
-      const z = Math.sin(a) * r * 0.68 - 25;
-      const shade = Math.random();
+    for (let i = 0; i < 420; i++) {
+      const angle = (i / 420) * Math.PI * 2 + (i % 5) * 0.15;
+      const band = (i % 7) / 6;
+      const rad = 88 + band * 96;
+      const y = -155 + band * 175 + Math.sin(angle * 3) * 14;
+      const x = Math.cos(angle) * rad;
+      const z = Math.sin(angle) * rad * 0.65 - 20;
+      const shade = ((i * 19) % 100) / 100;
+
       leaves.push({
         x, y, z,
-        char: shade > 0.48 ? '+' : '.',
-        color: lerpColor(THEME.leaf_d, THEME.leaf_l, shade),
-        alpha: 0.5 + shade * 0.45
+        ch: shade > 0.55 ? '+' : (shade > 0.25 ? '*' : '.'),
+        col: mix(PALETTE.leafDark, PALETTE.leafLit, shade),
+        a: 0.55 + shade * 0.4
       });
     }
 
+    // Cono di carta avvolto (wrap) che stringe al fiocco (y = 178)
     const wrapPts = [];
-    for (let i = 0; i < 1400; i++) {
-      const t = Math.random();
-      const angle = (Math.random() - 0.5) * Math.PI * 1.1;
-      const radius = (1 - t) * 168 + 20;
-      const x = Math.sin(angle) * radius;
-      const z = Math.cos(angle) * radius * 0.55;
-      const y = -45 + t * 235;
-      const shade = 0.25 + 0.75 * Math.cos(angle);
+    for (let i = 0; i < 720; i++) {
+      const t = (i % 36) / 35; // 0 = bordo alto largo, 1 = stretto al fiocco
+      const angle = ((Math.floor(i / 36) / 20) - 0.5) * Math.PI * 1.15;
+      const rCone = (1 - t) * 165 + 24;
+      const x = Math.sin(angle) * rCone;
+      const z = Math.cos(angle) * rCone * 0.52;
+      const y = -45 + t * 223;
+      const light = 0.2 + 0.8 * Math.cos(angle * 0.8);
+
       wrapPts.push({
         x, y, z,
-        char: Math.random() > 0.2 ? '.' : ':',
-        color: lerpColor(THEME.wrap_lo, THEME.wrap_hi, shade),
-        alpha: 0.35 + shade * 0.5
+        ch: i % 4 === 0 ? ':' : '.',
+        col: mix(PALETTE.wrapLo, PALETTE.wrapHi, light),
+        a: 0.35 + light * 0.5
       });
     }
 
+    // Fiocco in nastro argentato/crema
     const bowPts = [];
     for (const side of [-1, 1]) {
-      for (let i = 0; i < 200; i++) {
-        const u = (i / 200) * Math.PI * 2;
-        const w = (Math.random() - 0.5) * 26;
-        const rx = side * (48 + Math.cos(u) * 44);
-        const ry = 182 + Math.sin(u) * (24 + Math.cos(u) * 6) + w * 0.4;
-        const rz = 45 + Math.sin(u) * 12;
-        const hi = Math.random();
+      for (let i = 0; i < 110; i++) {
+        const u = (i / 110) * Math.PI * 2;
+        const rx = side * (46 + Math.cos(u) * 42);
+        const ry = 180 + Math.sin(u) * 22 + ((i % 7) - 3) * 2.2;
+        const rz = 42 + Math.sin(u) * 10;
+        const hi = ((i * 13) % 10) / 10;
         bowPts.push({
           x: rx, y: ry, z: rz,
-          char: hi > 0.6 ? '*' : (hi > 0.3 ? '+' : '.'),
-          color: lerpColor(THEME.ribbon_s, THEME.ribbon_c, hi),
-          alpha: 0.7 + hi * 0.3
+          ch: hi > 0.6 ? '*' : (hi > 0.3 ? '+' : '.'),
+          col: mix(PALETTE.ribbonLo, PALETTE.ribbonHi, hi),
+          a: 0.75 + hi * 0.25
         });
       }
-    }
-    for (const side of [-1, 1]) {
-      for (let i = 0; i < 140; i++) {
-        const t = i / 140;
-        const w = (Math.random() - 0.5) * (18 + t * 10);
-        const rx = side * (16 + t * 44) + w;
-        const ry = 194 + t * 108;
-        const rz = 42 + t * 6;
-        const hi = Math.random();
+      for (let i = 0; i < 75; i++) {
+        const t = i / 75;
+        const rx = side * (16 + t * 44) + (((i % 5) - 2) * 3.2);
+        const ry = 192 + t * 105;
+        const rz = 40 + t * 5;
+        const hi = ((i * 17) % 10) / 10;
         bowPts.push({
           x: rx, y: ry, z: rz,
-          char: hi > 0.55 ? '*' : '+',
-          color: lerpColor(THEME.ribbon_s, THEME.ribbon_c, hi),
-          alpha: 0.65 + hi * 0.35
+          ch: hi > 0.55 ? '*' : '+',
+          col: mix(PALETTE.ribbonLo, PALETTE.ribbonHi, hi),
+          a: 0.7 + hi * 0.3
         });
       }
     }
 
-    const petals = Array.from({ length: 24 }, () => ({
-      x: Math.random() * W,
-      y: Math.random() * H,
-      vy: 0.35 + Math.random() * 0.75,
-      vx: (Math.random() - 0.5) * 0.4,
-      size: 4 + Math.random() * 8,
-      rot: Math.random() * Math.PI * 2,
-      vrot: (Math.random() - 0.5) * 0.03,
-      alpha: 0.25 + Math.random() * 0.55
+    // Petali fluttuanti sullo sfondo
+    const floatingPetals = Array.from({ length: 20 }, (_, i) => ({
+      x: ((i * 97) % 480) + 30,
+      y: ((i * 173) % 900) + 20,
+      vy: 0.45 + (i % 5) * 0.14,
+      vx: ((i % 3) - 1) * 0.18,
+      rx: 5 + (i % 4) * 2,
+      ry: 2.2 + (i % 3) * 0.9,
+      rot: i * 0.7,
+      vrot: ((i % 2 === 0) ? 1 : -1) * 0.015,
+      a: 0.35 + (i % 4) * 0.12
     }));
 
-    function drawTag(cx, cy, alpha) {
+    function drawTag(alpha) {
       if (alpha <= 0) return;
       ctx.save();
-      ctx.globalAlpha = alpha;
+      ctx.globalAlpha = Math.min(1, alpha);
 
-      const tx = cx + 105;
-      const ty = cy + 238;
+      const tx = CX + 104;
+      const ty = CY + 236;
 
       ctx.beginPath();
-      ctx.moveTo(cx + 8, cy + 188);
-      ctx.lineTo(tx - 44, ty - 16);
-      ctx.strokeStyle = 'rgba(220,220,220,0.65)';
+      ctx.moveTo(CX + 8, CY + 186);
+      ctx.lineTo(tx - 44, ty - 15);
+      ctx.strokeStyle = 'rgba(225,225,225,0.65)';
       ctx.lineWidth = 1.2;
       ctx.stroke();
 
       ctx.translate(tx, ty);
-      ctx.rotate(0.30);
+      ctx.rotate(0.28);
 
-      const bw = 118, bh = 44;
+      const bw = 122, bh = 44;
       ctx.fillStyle = '#080808';
-      ctx.strokeStyle = 'rgba(235, 235, 235, 0.85)';
+      ctx.strokeStyle = 'rgba(235, 235, 235, 0.88)';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.roundRect(-bw / 2, -bh / 2, bw, bh, 4);
@@ -264,16 +305,18 @@
 
       ctx.beginPath();
       ctx.arc(-bw / 2 + 11, 0, 3, 0, Math.PI * 2);
-      ctx.fillStyle = '#000';
+      ctx.fillStyle = '#000000';
       ctx.fill();
       ctx.stroke();
 
+      // Cuore grigio centrato sopra
       ctx.fillStyle = '#9ca3af';
       ctx.font = 'bold 14px "Courier New", Courier, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('♥', 6, -8);
 
+      // Scritta "i love you bubu" con lo stesso font del bigliettino
       ctx.fillStyle = '#f3f4f6';
       ctx.font = '10.5px "Courier New", Courier, monospace';
       ctx.fillText('i love you bubu', 6, 10);
@@ -281,121 +324,153 @@
       ctx.restore();
     }
 
-    const startTime = performance.now();
+    const t0 = performance.now();
 
-    function render(now) {
-      const t = (now - startTime) / 1000;
+    function frame(now) {
+      const t = (now - t0) / 1000;
+
       ctx.fillStyle = '#000000';
       ctx.fillRect(0, 0, W, H);
 
-      const glowAlpha = Math.min(0.28, t * 0.04);
-      const grad = ctx.createRadialGradient(CX, CY - 120, 20, CX, CY - 120, 320);
-      grad.addColorStop(0, `rgba(180, 18, 90, ${glowAlpha})`);
-      grad.addColorStop(0.55, `rgba(100, 8, 45, ${glowAlpha * 0.45})`);
-      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = grad;
+      // Alone rosa soffuso dietro il bouquet
+      const glow = ctx.createRadialGradient(CX, CY - 95, 15, CX, CY - 95, 310);
+      glow.addColorStop(0, 'rgba(182, 16, 88, 0.24)');
+      glow.addColorStop(0.6, 'rgba(110, 8, 52, 0.08)');
+      glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = glow;
       ctx.fillRect(0, 0, W, H);
 
-      petals.forEach(p => {
+      // Petali fluttuanti
+      for (let i = 0; i < floatingPetals.length; i++) {
+        const p = floatingPetals[i];
         p.y += p.vy;
         p.x += p.vx;
         p.rot += p.vrot;
-        if (p.y > H + 20) { p.y = -20; p.x = Math.random() * W; }
+        if (p.y > H + 20) {
+          p.y = -20;
+          p.x = ((i * 137 + Math.floor(t * 20)) % 460) + 40;
+        }
         ctx.save();
         ctx.translate(p.x, p.y);
         ctx.rotate(p.rot);
-        ctx.fillStyle = rgb(THEME.petal_hi, p.alpha);
+        ctx.fillStyle = rgba(PALETTE.petalBg, p.a);
         ctx.beginPath();
-        ctx.ellipse(0, 0, p.size, p.size * 0.42, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, p.rx, p.ry, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
-      });
-
-      const zoomProgress = Math.min(1, t / 2.2);
-      const easeZoom = 1 - Math.pow(1 - zoomProgress, 3);
-      const globalScale = 1.55 - 0.55 * easeZoom;
-      const swayY = Math.sin(t * 0.6) * 0.06;
-
-      const leafAlpha = Math.min(1, Math.max(0, (t - 1.2) / 1.4));
-      if (leafAlpha > 0) {
-        ctx.font = '8px "Courier New", Courier, monospace';
-        ctx.textAlign = 'center';
-        leaves.forEach(l => {
-          const p = project(l.x, l.y, l.z, globalScale, 0.34, swayY);
-          ctx.fillStyle = rgb(l.color, l.alpha * leafAlpha);
-          ctx.fillText(l.char, p.sx, p.sy);
-        });
       }
 
-      const wrapAlpha = Math.min(1, Math.max(0, (t - 1.0) / 1.5));
-      if (wrapAlpha > 0) {
-        ctx.font = '8px "Courier New", Courier, monospace';
-        wrapPts.forEach(w => {
-          const p = project(w.x, w.y, w.z, globalScale, 0.34, swayY);
-          ctx.fillStyle = rgb(w.color, w.alpha * wrapAlpha);
-          ctx.fillText(w.char, p.sx, p.sy);
-        });
-      }
+      const zoomP = Math.min(1, t / 2.0);
+      const easeZoom = 1 - Math.pow(1 - zoomP, 3);
+      const scale = 1.48 - 0.48 * easeZoom;
+      const yaw = Math.sin(t * 0.55) * 0.05;
+      const tilt = 0.62;
 
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      roses.forEach(r => {
-        const localT = t - r.delay;
-        if (localT <= 0) return;
-        const bloom = Math.min(1, localT / 1.8);
-        const easeBloom = 1 - Math.pow(1 - bloom, 3);
 
-        r.pts.forEach(pt => {
-          if (pt.order > easeBloom + 0.08) return;
-          const x = pt.ox + pt.lx * (0.35 + 0.65 * easeBloom);
-          const y = pt.oy + pt.ly * (0.35 + 0.65 * easeBloom);
-          const z = pt.oz + pt.lz * (0.35 + 0.65 * easeBloom);
-          const p = project(x, y, z, globalScale, 0.38, swayY);
-          ctx.fillStyle = rgb(pt.color, Math.min(1, easeBloom * 1.15));
-          ctx.font = `bold ${(pt.size * globalScale * 0.92).toFixed(1)}px "Courier New", Courier, monospace`;
-          ctx.fillText(pt.char, p.sx, p.sy);
-        });
-      });
-
-      const bowAlpha = Math.min(1, Math.max(0, (t - 1.6) / 1.2));
-      if (bowAlpha > 0) {
-        ctx.font = 'bold 8px "Courier New", Courier, monospace';
-        bowPts.forEach(b => {
-          const p = project(b.x, b.y, b.z, globalScale, 0.34, swayY);
-          ctx.fillStyle = rgb(b.color, b.alpha * bowAlpha);
-          ctx.fillText(b.char, p.sx, p.sy);
-        });
-      }
-
-      const tagAlpha = Math.min(1, Math.max(0, (t - 1.9) / 1.2));
-      drawTag(CX, CY, tagAlpha);
-
-      if (t > 1.8) {
-        const msg = "Real flowers die. These don't.";
-        const len = Math.floor((t - 1.8) * 16);
-        ctx.fillStyle = rgb(THEME.text, 0.95);
-        ctx.font = '15px "Courier New", Courier, monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(msg.slice(0, len), CX, 110);
-      }
-
-      if (t > 10.2) {
-        const msg = "Yours, forever.";
-        const len = Math.floor((t - 10.2) * 12);
-        ctx.fillStyle = rgb(THEME.text, 0.95);
-        ctx.font = '16px "Courier New", Courier, monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(msg.slice(0, len), CX, H - 90);
-        if (len >= msg.length) {
-          ctx.fillStyle = '#ff56ae';
-          ctx.fillText('♥', CX + 82, H - 90);
+      // 1. Gambi
+      const stemAlpha = Math.min(1, Math.max(0, (t - 0.8) / 1.2));
+      if (stemAlpha > 0) {
+        ctx.font = `bold ${(7.5 * scale).toFixed(1)}px "Courier New", Courier, monospace`;
+        for (let i = 0; i < stems.length; i++) {
+          const s = stems[i];
+          const pr = project(s.x, s.y, s.z, scale, tilt, yaw);
+          ctx.fillStyle = rgba(s.col, s.a * stemAlpha);
+          ctx.fillText(s.ch, pr.sx, pr.sy);
         }
       }
 
-      requestAnimationFrame(render);
+      // 2. Foglie
+      const leafAlpha = Math.min(1, Math.max(0, (t - 1.0) / 1.3));
+      if (leafAlpha > 0) {
+        ctx.font = `bold ${(8 * scale).toFixed(1)}px "Courier New", Courier, monospace`;
+        for (let i = 0; i < leaves.length; i++) {
+          const l = leaves[i];
+          const pr = project(l.x, l.y, l.z, scale, tilt, yaw);
+          ctx.fillStyle = rgba(l.col, l.a * leafAlpha);
+          ctx.fillText(l.ch, pr.sx, pr.sy);
+        }
+      }
+
+      // 3. Cono di carta
+      const wrapAlpha = Math.min(1, Math.max(0, (t - 0.9) / 1.3));
+      if (wrapAlpha > 0) {
+        ctx.font = `${(7.5 * scale).toFixed(1)}px "Courier New", Courier, monospace`;
+        for (let i = 0; i < wrapPts.length; i++) {
+          const w = wrapPts[i];
+          const pr = project(w.x, w.y, w.z, scale, tilt, yaw);
+          ctx.fillStyle = rgba(w.col, w.a * wrapAlpha);
+          ctx.fillText(w.ch, pr.sx, pr.sy);
+        }
+      }
+
+      // 4. Le 7 rose tridimensionali
+      for (let rIdx = 0; rIdx < roses.length; rIdx++) {
+        const r = roses[rIdx];
+        const lt = t - r.delay;
+        if (lt <= 0) continue;
+
+        const bloomP = Math.min(1, lt / 1.6);
+        const easeBloom = 1 - Math.pow(1 - bloomP, 3);
+
+        for (let i = 0; i < r.pts.length; i++) {
+          const pt = r.pts[i];
+          if (pt.rt > easeBloom + 0.12) continue;
+
+          const openFactor = 0.25 + 0.75 * easeBloom;
+          const x = pt.ox + pt.lx * openFactor;
+          const y = pt.oy + pt.ly * openFactor;
+          const z = pt.oz + pt.lz * openFactor;
+
+          const pr = project(x, y, z, scale, tilt, yaw);
+          ctx.font = `bold ${(pt.fontSize * scale).toFixed(1)}px "Courier New", Courier, monospace`;
+          ctx.fillStyle = rgba(pt.col, Math.min(1, easeBloom * 1.2));
+          ctx.fillText(pt.ch, pr.sx, pr.sy);
+        }
+      }
+
+      // 5. Fiocco
+      const bowAlpha = Math.min(1, Math.max(0, (t - 1.4) / 1.1));
+      if (bowAlpha > 0) {
+        ctx.font = `bold ${(8 * scale).toFixed(1)}px "Courier New", Courier, monospace`;
+        for (let i = 0; i < bowPts.length; i++) {
+          const b = bowPts[i];
+          const pr = project(b.x, b.y, b.z, scale, tilt, yaw);
+          ctx.fillStyle = rgba(b.col, b.a * bowAlpha);
+          ctx.fillText(b.ch, pr.sx, pr.sy);
+        }
+      }
+
+      // 6. Bigliettino
+      drawTag((t - 1.7) / 1.1);
+
+      // Testo superiore
+      if (t > 1.8) {
+        const topMsg = "Real flowers die. These don't.";
+        const n = Math.min(topMsg.length, Math.floor((t - 1.8) * 16));
+        ctx.fillStyle = rgba(PALETTE.text, 0.95);
+        ctx.font = '15px "Courier New", Courier, monospace';
+        ctx.fillText(topMsg.slice(0, n), CX, 108);
+      }
+
+      // Testo inferiore
+      if (t > 10.0) {
+        const botMsg = "Yours, forever.";
+        const n = Math.min(botMsg.length, Math.floor((t - 10.0) * 12));
+        ctx.fillStyle = rgba(PALETTE.text, 0.95);
+        ctx.font = '16px "Courier New", Courier, monospace';
+        ctx.fillText(botMsg.slice(0, n), CX, H - 88);
+        if (n >= botMsg.length) {
+          ctx.fillStyle = '#ff4da6';
+          ctx.fillText('♥', CX + 82, H - 88);
+        }
+      }
+
+      requestAnimationFrame(frame);
     }
 
-    requestAnimationFrame(render);
+    requestAnimationFrame(frame);
   </script>
 </body>
 </html>
